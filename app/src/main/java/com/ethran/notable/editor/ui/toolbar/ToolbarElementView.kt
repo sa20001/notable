@@ -217,6 +217,7 @@ private fun eraserIcon(eraser: Eraser): Int =
     when (eraser) {
         Eraser.PEN -> R.drawable.eraser
         Eraser.SELECT -> R.drawable.eraser_select
+        Eraser.TRIM -> R.drawable.eraser_trim
     }
 
 /**
