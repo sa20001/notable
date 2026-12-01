@@ -28,6 +28,7 @@ import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.editor.utils.Eraser
+import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.PenSetting
 import com.ethran.notable.io.ExportEngine
@@ -88,6 +89,7 @@ data class ToolbarUiState(
     val isMenuOpen: Boolean = false,
     val isEraserMenuOpen: Boolean = false,
     val isShapeMenuOpen: Boolean = false,
+    val isLassoMenuOpen: Boolean = false,
     /** The pen preset whose stroke menu (size and colour popup) is open, or null. */
     val penMenuPresetId: String? = null,
     val isBackgroundSelectorModalOpen: Boolean = false,
@@ -111,6 +113,7 @@ data class ToolbarUiState(
      * differ only here). */
     val penPresetId: String = ToolbarPen.DEFAULT_PENS.first().id,
     val eraser: Eraser = Eraser.PEN,
+    val lassoMode: LassoMode = LassoMode.TOUCH,
     /** Color/size per pen preset, keyed by preset id — a projection of
      * AppSettings.toolbarPens kept in sync by the ViewModel (the preset is the source
      * of truth). */
@@ -143,7 +146,8 @@ data class ToolbarUiState(
     val isDrawing: Boolean
         get() = isResumed && hasWindowFocus &&
                 !isSelectionGestureActive && !isSelectionActive &&
-                !(isMenuOpen || isEraserMenuOpen || isShapeMenuOpen || isFitModeMenuOpen || isBackgroundSelectorModalOpen) &&
+                !(isMenuOpen || isEraserMenuOpen || isShapeMenuOpen || isLassoMenuOpen ||
+                        isFitModeMenuOpen || isBackgroundSelectorModalOpen) &&
                 penMenuPresetId == null &&
                 !isQuickNavOpen
 }
@@ -161,11 +165,13 @@ sealed class ToolbarAction {
     object ClosePenMenu : ToolbarAction()
     data class ChangePenSetting(val presetId: String, val setting: PenSetting) : ToolbarAction()
     data class ChangeEraser(val eraser: Eraser) : ToolbarAction()
+    data class ChangeLassoMode(val lassoMode: LassoMode) : ToolbarAction()
     object ToggleMenu : ToolbarAction()
     data class ToggleEraserMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleShapeMenu(val isOpen: Boolean) : ToolbarAction()
     /** A shape was picked: closes the shape menu and draws that shape. */
     data class ChooseShape(val shape: Shape) : ToolbarAction()
+    data class ToggleLassoMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleFitModeMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleBackgroundSelector(val isOpen: Boolean) : ToolbarAction()
     data class ToggleScribbleToErase(val enabled: Boolean) : ToolbarAction()
@@ -330,6 +336,7 @@ class EditorViewModel @Inject constructor(
                 pen = preset?.pen ?: Pen.BALLPEN,
                 penPresetId = preset?.id ?: it.penPresetId,
                 eraser = settings?.eraser ?: Eraser.PEN,
+                lassoMode = settings?.lassoMode ?: LassoMode.TOUCH,
                 isToolbarOpen = settings?.isToolbarOpen ?: false,
                 penSettings = pens.associate { p -> p.id to p.setting() }
                     .ifEmpty { DEFAULT_PEN_SETTINGS }
@@ -384,6 +391,7 @@ class EditorViewModel @Inject constructor(
                         isMenuOpen = false,
                         isEraserMenuOpen = false,
                         isShapeMenuOpen = false,
+                        isLassoMenuOpen = false,
                         isFitModeMenuOpen = false,
                         penMenuPresetId = null,
                     )
@@ -401,6 +409,11 @@ class EditorViewModel @Inject constructor(
             is ToolbarAction.ChangePenSetting ->
                 handlePenSettingChange(action.presetId, action.setting)
             is ToolbarAction.ChangeEraser -> handleEraserChange(action.eraser)
+            is ToolbarAction.ChangeLassoMode -> {
+                _toolbarState.update { it.copy(lassoMode = action.lassoMode) }
+                saveToolbarState()
+            }
+
             is ToolbarAction.ToggleMenu -> {
                 _toolbarState.update { it.copy(isMenuOpen = !it.isMenuOpen) }
             }
@@ -418,6 +431,10 @@ class EditorViewModel @Inject constructor(
                     it.copy(mode = Mode.Shape, shape = action.shape, isShapeMenuOpen = false)
                 }
                 saveToolbarState()
+            }
+
+            is ToolbarAction.ToggleLassoMenu -> {
+                _toolbarState.update { it.copy(isLassoMenuOpen = action.isOpen) }
             }
 
             is ToolbarAction.ToggleFitModeMenu -> {
@@ -742,6 +759,7 @@ class EditorViewModel @Inject constructor(
                 shape = currentState.shape,
                 penPresetId = currentState.penPresetId,
                 eraser = currentState.eraser,
+                lassoMode = currentState.lassoMode,
             )
         )
     }
