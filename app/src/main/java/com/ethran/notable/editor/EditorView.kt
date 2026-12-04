@@ -215,7 +215,9 @@ fun EditorView(
                 history = history
             )
             SelectedBitmap(
-                context = context, controlTower = editorControlTower
+                context = context,
+                controlTower = editorControlTower,
+                isToolbarOpen = toolbarState.isToolbarOpen,
             )
             val indicatorsActive by viewModel.scrollIndicatorsActive.collectAsStateWithLifecycle()
             // Under the toolbar at rest, over it while they can be dragged.
