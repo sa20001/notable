@@ -287,5 +287,6 @@
     <string name="sheet_layout">Strony</string>
     <string name="sheet_layout_endless">Strona ciągła</string>
     <string name="sheet_layout_paged">Pojedyncza strona</string>
+    <string name="select_below">Zaznacz poniżej</string>
 
 </resources>

@@ -299,5 +299,6 @@
     <string name="sheet_layout">Pages</string>
     <string name="sheet_layout_endless">Continuous page</string>
     <string name="sheet_layout_paged">Single page</string>
+    <string name="select_below">Select below</string>
 
 </resources>

@@ -19,6 +19,7 @@ import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
 import com.ethran.notable.editor.ui.HorizontalScrollIndicator
 import com.ethran.notable.editor.ui.ScrollIndicator
+import com.ethran.notable.editor.ui.SelectBelowButton
 import com.ethran.notable.editor.ui.SelectedBitmap
 import com.ethran.notable.editor.ui.toolbar.PositionedToolbar
 import com.ethran.notable.gestures.EditorGestureReceiver
@@ -220,6 +221,11 @@ fun EditorView(
                 controlTower = editorControlTower,
                 isToolbarOpen = toolbarState.isToolbarOpen,
             )
+            toolbarState.selectBelowPrompt?.let {
+                SelectBelowButton(
+                    it.stroke, toolbarState.isToolbarOpen, editorControlTower::answerSelectBelow
+                )
+            }
             val indicatorsActive by viewModel.scrollIndicatorsActive.collectAsStateWithLifecycle()
             // Under the toolbar at rest, over it while they can be dragged.
             Box(Modifier.zIndex(if (indicatorsActive) 1f else 0f)) {
