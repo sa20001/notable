@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
@@ -26,7 +27,9 @@ import com.ethran.notable.editor.utils.copyInputToSimplePointF
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
+import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.handleSelect
+import com.ethran.notable.editor.utils.selectBelow
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
@@ -382,6 +385,13 @@ class OnyxInputHandler(
         }
     }
 
+    private val belowGesture = SelectBelowGesture(
+        now = SystemClock::uptimeMillis,
+        restRadiusPx = 1.5f * pxPerMm,
+        minTravelPx = 5f * pxPerMm,
+    )
+    private var selectBelowHold: Job? = null
+
     private val inputCallback: RawInputCallback = object : RawInputCallback() {
         // Documentation: https://github.com/onyx-intl/OnyxAndroidDemo/blob/d3a1ffd3af231fe4de60a2a0da692c17cb35ce31/doc/Onyx-Pen-SDK.md#L40-L62
         // - pen : `onBeginRawDrawing()` -> `onRawDrawingTouchPointMoveReceived()` -> `onRawDrawingTouchPointListReceived()` -> `onEndRawDrawing()`
@@ -405,10 +415,14 @@ class OnyxInputHandler(
                 strokeWidth = toolbarState.activePenSetting.strokeSize,
                 color = toolbarState.activePenSetting.color,
             )
+            selectBelowHold?.cancel()
+            if (toolbarState.mode == Mode.Select && p1 != null) belowGesture.onPenDown(p1.x, p1.y)
+            else belowGesture.reset()
         }
 
         // Called on pen up event
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
+            selectBelowHold?.cancel()
             log.d("PEN UP EVENT: B = (${p1?.x}, ${p1?.y}), bool $p0")
             shapeGesture.onPenUp()?.let { commitShape(it) }
             // The engine shows the committed line, has the firmware's live drawing restored and
@@ -434,6 +448,7 @@ class OnyxInputHandler(
             }
             // Dwell detection, band bounds and the push throttle all live in the engine.
             rectifier.onMove(p0.toPoint2D(), canRectify = toolbarState.mode == Mode.Draw)
+            if (toolbarState.mode == Mode.Select && belowGesture.onMove(p0.x, p0.y)) timeSelectBelowHold()
         }
 
         override fun onRawDrawingTouchPointListReceived(plist: TouchPointList) =
@@ -572,6 +587,11 @@ class OnyxInputHandler(
             Mode.Shape -> log.i("Stroke dropped: Shape mode was entered while it was drawn")
             Mode.Erase -> onRawErasingList(plist, pageId)
             Mode.Select -> {
+                if (belowGesture.triggered) {
+                    belowGesture.reset()
+                    drawCanvas.refreshUi(trackArea(plist))
+                    return
+                }
                 // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
                 coroutineScope.launch(Dispatchers.Main.immediate) {
                     CanvasEventBus.drawingInProgress.withLock {
@@ -661,6 +681,31 @@ class OnyxInputHandler(
         }
     }
 
+    private fun timeSelectBelowHold() {
+        selectBelowHold?.cancel()
+        selectBelowHold = coroutineScope.launch(Dispatchers.Main.immediate) {
+            delay(belowGesture.holdMs.milliseconds)
+            if (toolbarState.mode == Mode.Select && belowGesture.trigger()) selectEverythingBelow()
+        }
+    }
+
+    // The pen still down: it selects what is below its stroke; the rest of the stroke does nothing.
+    private fun selectEverythingBelow() {
+        val pageId = penDownPageId ?: page.currentPageId
+        val line = belowGesture.path.toList()
+        coroutineScope.launch(Dispatchers.Main.immediate) {
+            CanvasEventBus.drawingInProgress.withLock {
+                if (pageId != page.currentPageId) return@withLock
+                val viewport = page.viewport.value
+                val points = line.map {
+                    SimplePointF(it.x / viewport.zoom + viewport.scroll.x, it.y / viewport.zoom + viewport.scroll.y)
+                }
+                if (!selectBelow(coroutineScope, page, viewModel, points)) {
+                    log.i("Select below: nothing below the line")
+                }
+            }
+        }
+    }
 
     // The screen area the firmware drew [plist]'s track over.
     private fun trackArea(plist: TouchPointList): Rect {
