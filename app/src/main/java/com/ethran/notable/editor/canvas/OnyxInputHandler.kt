@@ -6,10 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
+import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.data.db.Stroke
@@ -542,6 +544,12 @@ class OnyxInputHandler(
         }
     }
 
+    private fun isTap(plist: TouchPointList): Boolean {
+        val slop = ViewConfiguration.get(drawCanvas.context).scaledTouchSlop
+        val first = plist.points.first()
+        return plist.points.all { hypot(it.x - first.x, it.y - first.y) <= slop }
+    }
+
     private fun onRawDrawingList(plist: TouchPointList) {
         // The shape is committed at pen-up, from the moves; these are the same points.
         if (penDrawsShape) return
@@ -574,6 +582,11 @@ class OnyxInputHandler(
                         val viewport = page.viewport.value
                         val points =
                             copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
+                        // With something copied, a tap pastes it on the pen tip; a stroke lassos.
+                        if (ClipboardStore.get() != null && isTap(plist)) {
+                            viewModel.pasteAt(Offset(points.first().x, points.first().y))
+                            return@withLock
+                        }
                         handleSelect(
                             scope = coroutineScope,
                             page = drawCanvas.page,
