@@ -397,9 +397,15 @@ class EditorControlTower(
     fun changeSizeOfSelection(scale: Int) {
         if (!viewModel.selectionState.selectedImages.isNullOrEmpty())
             viewModel.selectionState.resizeImages(scale, page)
-        if (!viewModel.selectionState.selectedStrokes.isNullOrEmpty())
-            viewModel.selectionState.resizeStrokes(scale, scope, page)
         // Emit a refresh signal to update UI
+        scope.launch {
+            CanvasEventBus.refreshUi.emit(Unit)
+        }
+    }
+
+    /** A handle of the selection box was dragged: scale the strokes, keeping the opposite corner. */
+    fun scaleSelection(factor: Float, anchorRight: Boolean, anchorBottom: Boolean) {
+        viewModel.selectionState.scaleStrokes(factor, anchorRight, anchorBottom, page)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }
