@@ -188,7 +188,6 @@ sealed class ToolbarAction {
 
     object Undo : ToolbarAction()
     object Redo : ToolbarAction()
-    object Paste : ToolbarAction()
     object ClearClipboard : ToolbarAction()
     object ResetView : ToolbarAction()
     data class ChangeFit(val fit: FitMode) : ToolbarAction()
@@ -218,7 +217,6 @@ sealed class ToolbarAction {
 sealed class CanvasCommand {
     object Undo : CanvasCommand()
     object Redo : CanvasCommand()
-    object Paste : CanvasCommand()
     /** Paste centred on [centre], in page coordinates. */
     data class PasteAt(val centre: Offset) : CanvasCommand()
     object ResetView : CanvasCommand()
@@ -498,7 +496,6 @@ class EditorViewModel @Inject constructor(
 
             ToolbarAction.Undo -> sendCanvasCommand(CanvasCommand.Undo)
             ToolbarAction.Redo -> sendCanvasCommand(CanvasCommand.Redo)
-            ToolbarAction.Paste -> sendCanvasCommand(CanvasCommand.Paste)
             ToolbarAction.ClearClipboard -> ClipboardStore.set(null)
             ToolbarAction.ResetView -> sendCanvasCommand(CanvasCommand.ResetView)
             is ToolbarAction.ChangeFit -> sendCanvasCommand(CanvasCommand.ChangeFit(action.fit))
