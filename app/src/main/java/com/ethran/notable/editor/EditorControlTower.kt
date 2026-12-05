@@ -430,8 +430,8 @@ class EditorControlTower(
     }
 
 
-    /** Pastes where it was copied on screen, or centred on [centre] (page coordinates). */
-    fun pasteFromClipboard(centre: Offset? = null) {
+    /** Pastes centred on [centre] (page coordinates). */
+    fun pasteFromClipboard(centre: Offset) {
         if (!page.pageReady) {
             showHint("The page is still loading")
             return
@@ -442,10 +442,8 @@ class EditorControlTower(
         val (strokes, images) = clipboardStore.get() ?: return
 
         val now = Date()
-        val shift = centre?.let {
-            val bounds = selectionBounds(images, strokes)
-            it - Offset(bounds.exactCenterX(), bounds.exactCenterY())
-        } ?: page.scroll
+        val bounds = selectionBounds(images, strokes)
+        val shift = centre - Offset(bounds.exactCenterX(), bounds.exactCenterY())
 
         val pastedStrokes = strokes.map {
             offsetStroke(it, offset = shift).copy(
