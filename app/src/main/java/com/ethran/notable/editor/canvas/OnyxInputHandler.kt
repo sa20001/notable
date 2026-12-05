@@ -24,6 +24,7 @@ import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
 import com.ethran.notable.editor.utils.copyInput
 import com.ethran.notable.editor.utils.copyInputToSimplePointF
+import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
@@ -481,7 +482,7 @@ class OnyxInputHandler(
     val pen: TouchHelperPenDevice? = createTouchHelper()?.let { helper ->
         TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
             val toolbarHeight = if (toolbarState.isToolbarOpen)
-                convertDpToPixel(40.dp, drawCanvas.context).toInt() else 0
+                convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
             rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
         }
     }
