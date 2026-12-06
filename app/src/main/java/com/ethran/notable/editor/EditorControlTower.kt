@@ -387,9 +387,9 @@ class EditorControlTower(
         }
     }
 
-    /** A handle of the selection box was dragged: scale the strokes, keeping the opposite corner. */
-    fun scaleSelection(factor: Float, anchorRight: Boolean, anchorBottom: Boolean) {
-        viewModel.selectionState.scaleStrokes(factor, anchorRight, anchorBottom, page)
+    /** A handle of the selection box was dragged: scale the strokes around the box's centre. */
+    fun scaleSelection(factor: Float) {
+        viewModel.selectionState.scaleStrokes(factor, page)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }
