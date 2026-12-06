@@ -150,13 +150,16 @@ fun previewBounds(page: PageView, bounds: Rect): Rect {
 }
 
 // allows selection of all images and strokes in given rectangle
+/** The room, in page pixels, a selection leaves around its strokes. */
+const val SELECTION_MARGIN = 30
+
 /** Page bounds of a selection: tight around images, with room around strokes. */
 fun selectionBounds(images: List<Image>, strokes: List<Stroke>): Rect {
     val bounds = Rect()
     if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
     if (strokes.isNotEmpty()) {
         bounds.union(strokeBounds(strokes))
-        bounds.inset(-30, -30)
+        bounds.inset(-SELECTION_MARGIN, -SELECTION_MARGIN)
     }
     return bounds
 }
