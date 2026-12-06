@@ -229,6 +229,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         selectedStrokes = recolouredStrokes
         val preview = previewBounds(page, selectionBounds(images, recolouredStrokes))
         selectedBitmap = selectionBitmap(page, preview, images, recolouredStrokes)
+        selectionPreview = preview.takeIf { it != selectionRect }
         selectionStartOffset = IntOffset(preview.left, preview.top) - page.viewport.value.scroll.toIntOffset()
         recoloured = true
     }
@@ -254,6 +255,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         val preview = previewBounds(page, bounds)
         selectedBitmap = selectionBitmap(page, preview, images, scaledStrokes)
         selectionRect = bounds
+        selectionPreview = preview.takeIf { it != bounds }
         selectionStartOffset =
             IntOffset(preview.left, preview.top) - page.viewport.value.scroll.toIntOffset()
         scaled = true
