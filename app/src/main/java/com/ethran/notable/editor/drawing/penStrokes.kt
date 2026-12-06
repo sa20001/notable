@@ -15,9 +15,16 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.pointsToPath
 import io.shipbook.shipbooksdk.ShipBook
 import kotlin.math.abs
+import kotlin.math.max
 
 private val penStrokesLog = ShipBook.getLogger("PenStrokesLog")
 
+// A ball pen point this far (page px) below or above the last one drawn is a glitch, and skipped.
+// It grows with the stroke's width, so a stroke scaled up (whose points and width grow alike)
+// keeps all its points: a fixed distance broke it into straight lines. At the default width (5)
+// it is the old 30.
+private const val MIN_JUMP = 30f
+private const val JUMP_PER_WIDTH = 6f
 
 fun drawBallPenStroke(
     canvas: Canvas, paint: Paint, strokeSize: Float, points: List<StrokePoint>
@@ -35,9 +42,10 @@ fun drawBallPenStroke(
     val prePoint = PointF(points[0].x, points[0].y)
     path.moveTo(prePoint.x, prePoint.y)
 
+    val jump = max(MIN_JUMP, strokeSize * JUMP_PER_WIDTH)
     for (point in points) {
         // skip strange jump point.
-        if (abs(prePoint.y - point.y) >= 30) continue
+        if (abs(prePoint.y - point.y) >= jump) continue
         path.quadTo(prePoint.x, prePoint.y, point.x, point.y)
         prePoint.x = point.x
         prePoint.y = point.y
