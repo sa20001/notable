@@ -187,16 +187,27 @@ class Lasso(points: List<SimplePointF>) {
 
     fun encloses(p: StrokePoint) = encloses(p.x, p.y)
 
-    /** Non-zero winding test. */
+    /** Non-zero winding test; a point on the outline is outside. */
     fun encloses(x: Float, y: Float): Boolean {
         if (n == 0) return false
         var winding = 0
         for (b in bands[band(y)]) {
             val a = prev(b)
+            if (onEdge(x, y, a, b)) return false
             val side = (xs[b] - xs[a]) * (y - ys[a]) - (x - xs[a]) * (ys[b] - ys[a])
             if (ys[a] <= y && ys[b] > y && side > 0) winding++
             else if (ys[a] > y && ys[b] <= y && side < 0) winding--
         }
         return winding != 0
+    }
+
+    /** Whether ([x], [y]) is within [MIN_SPAN] of edge ab. */
+    private fun onEdge(x: Float, y: Float, a: Int, b: Int): Boolean {
+        val dx = xs[b] - xs[a]
+        val dy = ys[b] - ys[a]
+        val lengthSq = dx * dx + dy * dy
+        val t = if (lengthSq == 0f) 0f
+        else (((x - xs[a]) * dx + (y - ys[a]) * dy) / lengthSq).coerceIn(0f, 1f)
+        return hypot(x - (xs[a] + t * dx), y - (ys[a] + t * dy)) <= MIN_SPAN
     }
 }
