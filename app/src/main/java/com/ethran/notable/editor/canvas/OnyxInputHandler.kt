@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.compose.ui.graphics.toAndroidRect
 import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +19,7 @@ import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.ui.scrollStripRects
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
@@ -483,7 +485,12 @@ class OnyxInputHandler(
         TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
             val toolbarHeight = if (toolbarState.isToolbarOpen)
                 convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
-            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
+            val strips = if (!viewModel.scrollIndicatorsActive.value) emptyList()
+            else scrollStripRects(
+                page, drawCanvas.width, drawCanvas.height,
+                drawCanvas.resources.displayMetrics.density,
+            ).map { it.toAndroidRect() }
+            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea, strips)
         }
     }
 

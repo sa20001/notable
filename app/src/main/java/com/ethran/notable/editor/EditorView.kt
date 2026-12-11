@@ -222,6 +222,7 @@ fun EditorView(
                     it.stroke, toolbarState.isToolbarOpen, editorControlTower::answerSelectBelow
                 )
             }
+            PositionedToolbar(viewModel = viewModel)
             ScrollIndicators(
                 page = page,
                 actions = editorControlTower,
@@ -229,7 +230,6 @@ fun EditorView(
                 toolbarOpen = toolbarState.isToolbarOpen,
                 onHoldChange = viewModel::setScrollIndicatorHeld,
             )
-            PositionedToolbar(viewModel = viewModel)
         }
     }
 }
