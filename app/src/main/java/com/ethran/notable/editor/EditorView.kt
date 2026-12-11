@@ -241,6 +241,13 @@ fun EditorView(
                     toolbarOpen = toolbarState.isToolbarOpen,
                     onHoldChange = viewModel::setScrollIndicatorHeld,
                 )
+                AppSettings.ScrollIndicatorStyle.None -> ScrollIndicators(
+                    page = page,
+                    actions = editorControlTower,
+                    active = false,
+                    toolbarOpen = toolbarState.isToolbarOpen,
+                    onHoldChange = {},
+                )
             }
         }
     }
