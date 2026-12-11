@@ -243,12 +243,14 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
             resolveGesture(ctx.appSettings.holdAction, ctx)
             return
         }
-        applyGestureMode(recognizer, GestureMode.Selection, ctx)
-        ctx.updateSelectionCues(
-            tracker.lastPosition()?.toIntOffset(),
-            tracker.dragRect()?.toAndroidRect()
-        )
-        ctx.actions.showHint("Selection mode!")
+        if (ctx.actions.isPageReady) {
+            applyGestureMode(recognizer, GestureMode.Selection, ctx)
+            ctx.updateSelectionCues(
+                tracker.lastPosition()?.toIntOffset(),
+                tracker.dragRect()?.toAndroidRect()
+            )
+            ctx.actions.showHint("Selection mode!")
+        }
     }
     if (ctx.appSettings.smoothScroll && shouldEnterScroll(tracker, recognizer.mode, ctx.thresholds))
         applyGestureMode(recognizer, GestureMode.Scroll, ctx)
