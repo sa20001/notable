@@ -216,12 +216,21 @@ class PageView(
     // Pages this view has shown and left, with the viewport they had. Guarded by pageLock.
     private val leftPages = HashMap<String, LeftViewport>()
 
+    /** Scroll and zoom are allowed only once [pageReady]. */
     val isTransformationAllowed: Boolean
-        get() = openPage.isTransformationAllowed
+        get() = openPage.isTransformationAllowed && pageReadyFlow.value
 
     /** Whether the shown page's strokes and images are loaded. */
     val isPageDataLoaded: Boolean
         get() = pageDataManager.validatePageDataLoaded(currentPageId)
+
+    private val pageReadyFlow = MutableStateFlow(false)
+
+    /**
+     * Whether the shown page's strokes and images are loaded and their redraw requested. Until
+     * then the page takes no input: no pen, scroll or zoom.
+     */
+    val pageReady: StateFlow<Boolean> = pageReadyFlow.asStateFlow()
 
     // Height the shown page's content needs, in page coordinates.
     private val contentHeightFlow = MutableStateFlow(SCREEN_HEIGHT)
@@ -386,6 +395,7 @@ class PageView(
             transformPreview = null
 
             openPageRef.set(page)
+            pageReadyFlow.value = false
             shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
             // Under the lock, so no page is reported after [disposeOldPage] returns.
@@ -478,6 +488,7 @@ class PageView(
             //  without seeing strokes, I have no idea why.
             coroutineScope.launch(Dispatchers.Main) {
                 CanvasEventBus.forceUpdate.emit(Unit)
+                synchronized(pageLock) { if (currentPageId == pageId) pageReadyFlow.value = true }
             }
 
             logCache.d("Loaded page from persistent layer $pageId")
@@ -489,6 +500,7 @@ class PageView(
         } catch (e: Exception) {
             val dataStatus = pageDataManager.validatePageDataLoaded(pageId)
             logCache.e("Page loading cancelled, data was loaded correctly: $dataStatus", e)
+            synchronized(pageLock) { if (currentPageId == pageId) pageReadyFlow.value = true }
         }
     }
 
