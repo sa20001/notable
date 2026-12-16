@@ -57,7 +57,6 @@ import com.ethran.notable.editor.ui.toolbar.ToolbarButton
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.editor.utils.SELECTION_MARGIN
 import com.ethran.notable.io.shareBitmap
-import com.ethran.notable.ui.noRippleClickable
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Clipboard
 import compose.icons.feathericons.Copy
@@ -184,13 +183,7 @@ fun SelectedBitmap(
     val boxSize = controlTower.page.applyZoom(IntOffset(rect.width(), rect.height()))
         .let { IntSize(it.x, it.y) }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .noRippleClickable {
-                controlTower.applySelectionDisplace()
-                selectionState.reset()
-            }) {
+    Box(Modifier.fillMaxSize()) {
         Image(
             bitmap = selectionState.selectedBitmap!!.asImageBitmap(),
             contentDescription = "Selection bitmap",
