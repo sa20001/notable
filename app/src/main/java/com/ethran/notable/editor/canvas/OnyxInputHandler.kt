@@ -293,6 +293,10 @@ class OnyxInputHandler(
         coroutineScope.launch(Dispatchers.Main.immediate) {
             var drawn = false
             CanvasEventBus.drawingInProgress.withLock {
+                if (!takesInput(commit.pageId)) {
+                    log.i("Shape made on page ${commit.pageId} dropped, it is not shown or not loaded")
+                    return@withLock
+                }
                 val shape = commit.drawn ?: return@withLock
                 val viewport = page.viewport.value
                 drawn = handleDraw(
@@ -358,8 +362,8 @@ class OnyxInputHandler(
         val gesturePageId = commit.pageId
         coroutineScope.launch(Dispatchers.Main.immediate) {
             CanvasEventBus.drawingInProgress.withLock {
-                if (gesturePageId != page.currentPageId) {
-                    log.i("Rectified line made on page $gesturePageId dropped, another page is shown")
+                if (!takesInput(gesturePageId)) {
+                    log.i("Rectified line made on page $gesturePageId dropped, it is not shown or not loaded")
                     return@withLock
                 }
                 val viewport = page.viewport.value
