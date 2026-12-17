@@ -5,10 +5,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.PixelFormat
+import android.graphics.PointF
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.ViewConfiguration
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
@@ -18,6 +20,7 @@ import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.onSurfaceChanged
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlin.math.hypot
 
 /**
  * The region [DrawCanvas.drawOverFirmware] pushes for [dirty]: inflated by [inset], ordered, and
@@ -48,9 +51,27 @@ class DrawCanvas(
     val coroutineScope: CoroutineScope,
     val viewModel: EditorViewModel,
     val page: PageView,
-    val history: History
+    val history: History,
+    private val onPenTap: () -> Unit,
 ) : SurfaceView(context) {
     private val log = ShipBook.getLogger("DrawCanvas")
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var penDown: PointF? = null
+
+    private fun trackPenTap(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> penDown = PointF(event.x, event.y)
+            MotionEvent.ACTION_MOVE -> penDown?.let {
+                if (hypot(event.x - it.x, event.y - it.y) > touchSlop) penDown = null
+            }
+            MotionEvent.ACTION_UP -> if (penDown != null) {
+                penDown = null
+                onPenTap()
+            }
+            else -> penDown = null
+        }
+    }
 
     private fun isStylusOrEraser(toolType: Int): Boolean =
         toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
@@ -70,6 +91,7 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
+            trackPenTap(event)
 
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another

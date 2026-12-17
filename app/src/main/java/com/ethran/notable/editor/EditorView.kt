@@ -207,7 +207,8 @@ fun EditorView(
             EditorSurface(
                 viewModel = viewModel,
                 page = page,
-                history = history
+                history = history,
+                onPenTap = { editorControlTower.dropSelection() },
             )
             SelectedBitmap(
                 context = context,
