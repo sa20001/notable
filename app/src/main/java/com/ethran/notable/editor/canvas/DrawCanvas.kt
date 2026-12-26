@@ -10,6 +10,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
@@ -25,7 +26,7 @@ class DrawCanvas(
     val viewModel: EditorViewModel,
     val page: PageView,
     val history: History,
-    private val dropSelection: () -> Unit,
+    val selection: SelectionController,
 ) : SurfaceView(context) {
     private val log = ShipBook.getLogger("DrawCanvas")
 
@@ -34,9 +35,9 @@ class DrawCanvas(
     /** A tap or stroke of the pen beside an open selection puts it down; the next one writes. */
     private fun dropSelectionOnPenUp(event: MotionEvent) {
         when (event.actionMasked) {
-            // Only one open by now: in the lasso the same tap may paste one, which has to stay.
-            MotionEvent.ACTION_DOWN -> selectionOpenAtPenDown = viewModel.selectionState.isNonEmpty()
-            MotionEvent.ACTION_UP -> if (selectionOpenAtPenDown) dropSelection()
+            // Only one open by now: this stroke may open one, by a lasso or a paste, which has to stay.
+            MotionEvent.ACTION_DOWN -> selectionOpenAtPenDown = selection.state.selection != null
+            MotionEvent.ACTION_UP -> if (selectionOpenAtPenDown) selection.drop()
         }
     }
 

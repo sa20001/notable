@@ -1,28 +1,16 @@
 package com.ethran.notable.editor
 
-import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Rect
-import androidx.annotation.StringRes
 import androidx.compose.ui.geometry.Offset
-import com.ethran.notable.R
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.Operation
-import com.ethran.notable.editor.state.PlacementMode
-import com.ethran.notable.editor.state.SelectionState
-import com.ethran.notable.editor.utils.DeviceCompat
-import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.refreshScreen
-import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
-import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.gestures.GestureActions
-import com.ethran.notable.ui.SnackConf
-import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,8 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.Date
-import java.util.UUID
 
 /** How long the fingers rest during a zoom before its preview is rendered properly. */
 private const val PREVIEW_REFINE_DELAY_MS = 250L
@@ -45,8 +31,10 @@ class EditorControlTower(
     val page: PageView,
     private var history: History,
     private val viewModel: EditorViewModel,
-    private val clipboardStore: ClipboardStore,
+    clipboardStore: ClipboardStore,
 ) : GestureActions {
+    val selection = SelectionController(scope, page, history, viewModel, clipboardStore)
+
     // Held by every change of the viewport: scrolls, transforms, fit and reset.
     private val viewportMutex = Mutex()
     private val logEditorControlTower = ShipBook.getLogger("EditorControlTower")
@@ -185,7 +173,7 @@ class EditorControlTower(
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
-                if (transforms.isEmpty() && pendingWork.isEmpty()) viewModel.selectionState.sharpenPicture(page)
+                if (transforms.isEmpty() && pendingWork.isEmpty()) selection.sharpen()
             }
         }
     }
@@ -288,14 +276,6 @@ class EditorControlTower(
         viewModel.onToolbarAction(ToolbarAction.ToggleToolbar)
     }
 
-    fun getSnapshotOfSelectionState(): SelectionState {
-        return viewModel.selectionState
-    }
-
-    fun getSelectedBitmap(): Bitmap {
-        return requireNotNull(viewModel.selectionState.selectedBitmap)
-    }
-
     override fun goToNextPage() {
         logEditorControlTower.i("Going to next page")
         viewModel.goToNextPage()
@@ -328,7 +308,7 @@ class EditorControlTower(
         val pageId = page.currentPageId
         scope.launch {
             viewportMutex.withLock { page.resetView(pageId) }
-            viewModel.selectionState.sharpenPicture(page)
+            selection.sharpen()
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -340,7 +320,7 @@ class EditorControlTower(
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
             viewportMutex.withLock { page.refit(pageId) }
-            viewModel.selectionState.sharpenPicture(page)
+            selection.sharpen()
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -362,131 +342,6 @@ class EditorControlTower(
         viewModel.selectionState.reset()
     }
 
-
-    // when selection is moved, we need to redraw canvas
-    fun applySelectionDisplace() {
-        val _ = viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
-        scope.launch {
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
-    }
-
-    fun deleteSelection() {
-        viewModel.selectionState.deleteSelectionAndCommit(page, history)
-        refreshIfPenStaysOff()
-    }
-
-    /**
-     * Shows the page once a selection is gone. If the pen may draw again, the canvas shows the page as it turns it on:
-     * another refresh then would turn it off again until the screen has settled.
-     */
-    private fun refreshIfPenStaysOff() {
-        if (viewModel.toolbarState.value.isDrawing) return
-        scope.launch { CanvasEventBus.refreshUi.emit(Unit) }
-    }
-
-    fun changeSizeOfSelection(scale: Int) {
-        if (!viewModel.selectionState.selectedImages.isNullOrEmpty()) {
-            viewModel.selectionState.resizeImages(scale, page).onError {
-                logEditorControlTower.w("Resizing images failed: ${it.userMessage}")
-                viewModel.snackDispatcher.showOrUpdateSnack(SnackConf(text = it.userMessage, duration = 3000))
-            }
-        }
-        if (!viewModel.selectionState.selectedStrokes.isNullOrEmpty())
-            viewModel.selectionState.resizeStrokes(scale, scope, page)
-        // Emit a refresh signal to update UI
-        scope.launch {
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
-    }
-
-    fun recolourSelection(color: Int) = viewModel.selectionState.recolourStrokes(color, page)
-
-    fun duplicateSelection() {
-        // finish ongoing movement
-        applySelectionDisplace()
-        viewModel.selectionState.duplicateSelection()
-
-    }
-
-    fun cutSelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
-        deleteSelection()
-        showHowToPaste(context, R.string.selection_cut)
-    }
-
-    fun copySelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
-        dropSelection()
-        showHowToPaste(context, R.string.selection_copied)
-    }
-
-    /** Shows [done] and how to paste. A tap of the pen pastes once, only with the lasso on a BOOX. */
-    private fun showHowToPaste(context: Context, @StringRes done: Int) {
-        val tapPastes = DeviceCompat.isOnyxDevice && viewModel.toolbarState.value.mode == Mode.Select
-        val how = if (tapPastes) R.string.paste_with_tap_or_button else R.string.paste_with_button
-        viewModel.showHint("${context.getString(done)} ${context.getString(how)}", durationMs = 4000)
-    }
-
-
-    /** Pastes centred on [centre] (page coordinates), or in the middle of the view if null. */
-    fun pasteFromClipboard(centre: Offset?) {
-        // While another page opens, a paste on the one still shown would be lost.
-        val wantedPageId = viewModel.pageRequest.value?.pageId ?: page.currentPageId
-        if (wantedPageId != page.currentPageId || !page.pageReady) {
-            showHint("The page is still loading")
-            return
-        }
-        // finish ongoing movement
-        applySelectionDisplace()
-
-        val (strokes, images) = clipboardStore.get() ?: return
-
-        val now = Date()
-        val bounds = selectionBounds(images, strokes)
-        val viewport = page.viewport.value
-        val middle = viewport.scroll + Offset(page.viewWidth / 2f, page.viewHeight / 2f) / viewport.zoom
-        val shift = (centre ?: middle) - Offset(bounds.exactCenterX(), bounds.exactCenterY())
-
-        val pastedStrokes = strokes.map {
-            offsetStroke(it, offset = shift).copy(
-                // change the pasted strokes' ids - it's a copy
-                id = UUID
-                    .randomUUID()
-                    .toString(),
-                createdAt = now,
-                // set the pageId to the current page
-                pageId = this.page.currentPageId
-            )
-        }
-
-        val pastedImages = images.map {
-            it.copy(
-                // change the pasted images' ids - it's a copy
-                id = UUID
-                    .randomUUID()
-                    .toString(),
-                x = it.x + shift.x.toInt(),
-                y = it.y + shift.y.toInt(),
-                createdAt = now,
-                // set the pageId to the current page
-                pageId = this.page.currentPageId
-            )
-        }
-
-        selectImagesAndStrokes(
-            scope = scope,
-            page = page,
-            viewModel = viewModel,
-            imagesToSelect = pastedImages,
-            strokesToSelect = pastedStrokes
-        )
-        viewModel.selectionState.placementMode = PlacementMode.Paste
-        clipboardStore.onPasted()
-
-        showHint("Pasted content from clipboard")
-    }
-
     override val isPageReady: Boolean
         get() = page.pageReady
 
@@ -499,16 +354,10 @@ class EditorControlTower(
      */
     override fun selectRectangle(rect: Rect) {
         dropSelection()
-        selectContentInRectangle(page, scope, viewModel, rect)
+        selectContentInRectangle(page, selection, viewModel, rect)
     }
 
     @IgnorableReturnValue
-    override fun dropSelection(): Boolean {
-        if (viewModel.selectionState.selectedBitmap == null) return false
-        val _ = viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
-        viewModel.selectionState.reset()
-        refreshIfPenStaysOff()
-        return true
-    }
+    override fun dropSelection(): Boolean = selection.drop()
 
 }

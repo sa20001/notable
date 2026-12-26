@@ -136,16 +136,15 @@ class OnyxInputHandler(
         // it takes around 11 ms to run on Note 4c.
         log.i("Update pen and stroke")
         when (toolbarState.mode) {
-            // we need to change size according to zoom level before drawing on screen
             Mode.Draw, Mode.Line -> {
-                val scaledWidth = toolbarState.activePenSetting.strokeSize * page.zoom
+                val width = liveWidth()
                 pen.setStroke(
-                    penToStroke(toolbarState.pen), scaledWidth, toolbarState.activePenSetting.color
+                    penToStroke(toolbarState.pen), width, toolbarState.activePenSetting.color
                 )
                 // Match the live square-pen nib angle to the dry render (+45°) so the calligraphy
                 // stroke doesn't rotate on pen-up.
                 if (toolbarState.pen == Pen.CALLIGRAPHY) {
-                    pen.setCalligraphyAngle(angleDegrees = 45f, strokeWidth = scaledWidth)
+                    pen.setCalligraphyAngle(angleDegrees = 45f, strokeWidth = width)
                 }
             }
 
@@ -156,6 +155,17 @@ class OnyxInputHandler(
 
             Mode.Erase, Mode.Select -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
         }
+    }
+
+    /** The width to ask of the firmware, so that a stroke is as wide while it is written as once finished. */
+    private fun liveWidth(): Float {
+        // These two draw about 3 px wider than asked: of the screen while writing, of the page once
+        // finished. The other pens are as wide as asked, or a multiple of it.
+        val extra = when (toolbarState.pen) {
+            Pen.FOUNTAIN, Pen.CHARCOAL -> 3f
+            else -> 0f
+        }
+        return ((toolbarState.activePenSetting.strokeSize + extra) * page.zoom - extra).coerceAtLeast(0.1f)
     }
 
     /**
@@ -214,9 +224,9 @@ class OnyxInputHandler(
                     viewModel.pasteAt(Offset(points.first().x, points.first().y))
                 } else {
                     handleSelect(
-                        scope = coroutineScope,
                         page = drawCanvas.page,
-                        viewModel = viewModel,
+                        selection = drawCanvas.selection,
+                        lassoMode = toolbarState.lassoMode,
                         points = points
                     )
                 }
@@ -326,7 +336,7 @@ class OnyxInputHandler(
 
     // The same for a track of the current pen. A tilted pencil or charcoal shades far beside it.
     private fun penTrackArea(plist: TouchPointList): Rect {
-        val width = toolbarState.activePenSetting.strokeSize * page.zoom
+        val width = liveWidth()
         val reach = (width + largestShade(toolbarState.pen, width)).toInt()
         return trackArea(plist).apply { inset(-reach, -reach) }
     }

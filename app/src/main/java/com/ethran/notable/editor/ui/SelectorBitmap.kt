@@ -1,7 +1,5 @@
 package com.ethran.notable.editor.ui
 
-import android.content.Context
-import android.graphics.Rect
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
@@ -37,11 +34,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,12 +45,11 @@ import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.BUTTON_SIZE
 import com.ethran.notable.data.datastore.GlobalAppSettings
-import com.ethran.notable.editor.EditorControlTower
-import com.ethran.notable.editor.state.SelectionState
+import com.ethran.notable.editor.SelectionAction
+import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.editor.utils.sizeAt
-import com.ethran.notable.io.shareBitmap
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Clipboard
 import compose.icons.feathericons.Copy
@@ -103,19 +98,56 @@ private fun PlaceAround(box: IntRect, isToolbarOpen: Boolean, content: @Composab
     }
 }
 
+/** The open selection, if any, over its page, with its buttons where the toolbar does not cover them. */
+@Composable
+fun SelectedBitmap(controller: SelectionController, isToolbarOpen: Boolean) {
+    val selection = controller.state.selection ?: return
+    val page = controller.page
+    // Read whenever the view moves: the selection lies on the page, and scrolls and zooms with it.
+    val viewport by page.viewport.collectAsStateWithLifecycle()
+    val onPage = selection.place
+    val onScreen = viewport.toScreen(onPage)
+    // Not onScreen's size: that is rounded with its place, so it would change by a pixel during a drag.
+    val box = IntRect(IntOffset(onScreen.left, onScreen.top), onPage.sizeAt(viewport.zoom))
+
+    Box(Modifier.fillMaxSize()) {
+        SelectionBox(
+            box = box,
+            view = IntRect(0, 0, page.viewWidth, page.viewHeight),
+            picture = selection.picture.asImageBitmap(),
+            onAction = controller::onAction,
+        )
+        val hasStrokes = selection.strokes.isNotEmpty()
+        var showColours by remember { mutableStateOf(false) }
+        PlaceAround(box, isToolbarOpen) {
+            SelectionButtons(
+                isResizable = selection.isResizable,
+                hasStrokes = hasStrokes,
+                showColours = showColours,
+                onToggleColours = { showColours = !showColours },
+                onAction = controller::onAction,
+            )
+            if (showColours && hasStrokes) {
+                ColourRow(current = selection.strokes.map { it.color }.distinct().singleOrNull()) { color ->
+                    controller.onAction(SelectionAction.Recolour(color))
+                    showColours = false
+                }
+            }
+        }
+    }
+}
+
 /**
- * The selection's [picture] in [box] (screen pixels), dashed around the edge. A drag moves it and a double tap makes a
- * copy. A tap puts it down only if [box] fills the view, which leaves no room for a tap beside it.
+ * The selection's [picture] in [box], dashed around the edge. A drag moves it and a double tap makes a copy. A tap puts
+ * it down only if [box] fills the [view], which leaves no room for a tap beside it. Both are in screen pixels.
  */
 @Composable
 private fun SelectionBox(
     box: IntRect,
+    view: IntRect,
     picture: ImageBitmap,
-    selectionState: SelectionState,
-    controlTower: EditorControlTower,
+    onAction: (SelectionAction) -> Unit,
 ) {
-    val page = controlTower.page
-    val view = IntRect(0, 0, page.viewWidth, page.viewHeight)
     // Only the part on the screen is laid out: Compose can't lay out a box as large as a zoomed page.
     val visible = box.intersect(view)
     if (visible.isEmpty) return
@@ -135,138 +167,106 @@ private fun SelectionBox(
                 drawRect(Color.Black, corner.toOffset(), box.size.toSize(), style = strokeStyle)
                 drawImage(picture, dstOffset = corner, dstSize = box.size)
             }
-            .pointerInput(Unit) {
-                // In screen pixels, whose fractions of a page pixel add up over the drag.
-                var dragged = Offset.Zero
-                detectDragGestures(
-                    onDragStart = {
-                        val start = selectionState.selectionDisplaceOffset ?: IntOffset.Zero
-                        dragged = page.applyZoom(start).toOffset()
-                    },
-                ) { change, dragAmount ->
+            .pointerInput(onAction) {
+                detectDragGestures(onDragStart = { onAction(SelectionAction.StartDrag) }) { change, dragAmount ->
                     change.consume()
-                    dragged += dragAmount
-                    selectionState.selectionDisplaceOffset = page.removeZoom(dragged.round())
+                    onAction(SelectionAction.Drag(dragAmount))
                 }
             }
             .combinedClickable(
                 indication = null, interactionSource = remember { MutableInteractionSource() },
-                onClick = { if (fillsView) controlTower.dropSelection() },
-                onDoubleClick = { controlTower.duplicateSelection() }
+                onClick = { if (fillsView) onAction(SelectionAction.PutDown) },
+                onDoubleClick = { onAction(SelectionAction.Duplicate) }
             )
     )
 }
 
 @Composable
-fun SelectedBitmap(
-    context: Context,
-    controlTower: EditorControlTower,
-    isToolbarOpen: Boolean,
+private fun SelectionButtons(
+    isResizable: Boolean,
+    hasStrokes: Boolean,
+    showColours: Boolean,
+    onToggleColours: () -> Unit,
+    onAction: (SelectionAction) -> Unit,
 ) {
-    val selectionState = controlTower.getSnapshotOfSelectionState()
-    val picture = selectionState.selectedBitmap?.asImageBitmap() ?: return
-
-    // Read whenever the view moves: the selection lies on the page, and scrolls and zooms with it.
-    val viewport by controlTower.page.viewport.collectAsStateWithLifecycle()
-    val displaced = selectionState.selectionDisplaceOffset ?: return
-    val onPage = Rect(selectionState.selectionRect ?: return).apply { offset(displaced.x, displaced.y) }
-    val onScreen = viewport.toScreen(onPage)
-    // Not onScreen's size: that is rounded with its place, so it would change by a pixel during a drag.
-    val box = IntRect(IntOffset(onScreen.left, onScreen.top), onPage.sizeAt(viewport.zoom))
-
-    Box(Modifier.fillMaxSize()) {
-        SelectionBox(box, picture, selectionState, controlTower)
-
-        val hasStrokes = !selectionState.selectedStrokes.isNullOrEmpty()
-        var showColours by remember { mutableStateOf(false) }
-        val toolbarPadding = 4
-
-        PlaceAround(box, isToolbarOpen) {
-            Row(
-                modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.8f))
-                    .padding(toolbarPadding.dp)
-                    .height(BUTTON_SIZE.dp)
-            ) {
-                ToolbarButton(
-                    vectorIcon = FeatherIcons.Share2,
-                    isSelected = false,
-                    onSelect = {
-                        shareBitmap(context, controlTower.getSelectedBitmap())
-                    },
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-                ToolbarButton(
-                    iconId = R.drawable.delete,
-                    isSelected = false,
-                    onSelect = {
-                        controlTower.deleteSelection()
-                    },
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-                if (selectionState.isResizable()) {
-                    ToolbarButton(
-                        iconId = R.drawable.plus,
-                        isSelected = false,
-                        onSelect = { controlTower.changeSizeOfSelection(10) },
-                        modifier = Modifier.height(BUTTON_SIZE.dp)
-                    )
-                    ToolbarButton(
-                        iconId = R.drawable.minus,
-                        isSelected = false,
-                        onSelect = { controlTower.changeSizeOfSelection(-10) },
-                        modifier = Modifier.height(BUTTON_SIZE.dp)
-                    )
-                }
-                ToolbarButton(
-                    vectorIcon = FeatherIcons.Scissors,
-                    isSelected = false,
-                    onSelect = { controlTower.cutSelectionToClipboard(context) },
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-                ToolbarButton(
-                    vectorIcon = FeatherIcons.Clipboard,
-                    isSelected = false,
-                    onSelect = { controlTower.copySelectionToClipboard(context) },
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-                ToolbarButton(
-                    vectorIcon = FeatherIcons.Copy,
-                    isSelected = false,
-                    onSelect = { controlTower.duplicateSelection() },
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-                if (hasStrokes) {
-                    ToolbarButton(
-                        vectorIcon = FeatherIcons.Droplet,
-                        isSelected = showColours,
-                        onSelect = { showColours = !showColours },
-                        modifier = Modifier.height(BUTTON_SIZE.dp)
-                    )
-                }
-            }
-            if (showColours && hasStrokes) {
-                val current = selectionState.selectedStrokes?.map { it.color }?.distinct()?.singleOrNull()
-                Row(
-                    Modifier
-                        .background(Color.White)
-                        .border(1.dp, Color.Black)
-                ) {
-                    ToolbarPen.DEFAULT_COLOR_OPTIONS.forEach { color ->
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .background(Color(color))
-                                .border(3.dp, if (color == current) Color.Black else Color.Transparent)
-                                .clickable {
-                                    controlTower.recolourSelection(color)
-                                    showColours = false
-                                }
-                        )
-                    }
-                }
-            }
+    Row(
+        modifier = Modifier
+            .background(Color.White.copy(alpha = 0.8f))
+            .padding(4.dp)
+            .height(BUTTON_SIZE.dp)
+    ) {
+        val size = Modifier.height(BUTTON_SIZE.dp)
+        ToolbarButton(
+            vectorIcon = FeatherIcons.Share2,
+            isSelected = false,
+            onSelect = { onAction(SelectionAction.Share) },
+            modifier = size
+        )
+        ToolbarButton(
+            iconId = R.drawable.delete,
+            isSelected = false,
+            onSelect = { onAction(SelectionAction.Delete) },
+            modifier = size
+        )
+        if (isResizable) {
+            ToolbarButton(
+                iconId = R.drawable.plus,
+                isSelected = false,
+                onSelect = { onAction(SelectionAction.Resize(percent = 10)) },
+                modifier = size
+            )
+            ToolbarButton(
+                iconId = R.drawable.minus,
+                isSelected = false,
+                onSelect = { onAction(SelectionAction.Resize(percent = -10)) },
+                modifier = size
+            )
         }
+        ToolbarButton(
+            vectorIcon = FeatherIcons.Scissors,
+            isSelected = false,
+            onSelect = { onAction(SelectionAction.Cut) },
+            modifier = size
+        )
+        ToolbarButton(
+            vectorIcon = FeatherIcons.Clipboard,
+            isSelected = false,
+            onSelect = { onAction(SelectionAction.Copy) },
+            modifier = size
+        )
+        ToolbarButton(
+            vectorIcon = FeatherIcons.Copy,
+            isSelected = false,
+            onSelect = { onAction(SelectionAction.Duplicate) },
+            modifier = size
+        )
+        if (hasStrokes) {
+            ToolbarButton(
+                vectorIcon = FeatherIcons.Droplet,
+                isSelected = showColours,
+                onSelect = onToggleColours,
+                modifier = size
+            )
+        }
+    }
+}
 
+/** The colours to give the selected strokes; [current] is framed, null if they have several. */
+@Composable
+private fun ColourRow(current: Int?, onPick: (Int) -> Unit) {
+    Row(
+        Modifier
+            .background(Color.White)
+            .border(1.dp, Color.Black)
+    ) {
+        ToolbarPen.DEFAULT_COLOR_OPTIONS.forEach { color ->
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(Color(color))
+                    .border(3.dp, if (color == current) Color.Black else Color.Transparent)
+                    .clickable { onPick(color) }
+            )
+        }
     }
 }
