@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toOffset
 import androidx.core.graphics.createBitmap
 import com.ethran.notable.data.db.Image
@@ -20,8 +21,9 @@ import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
+import com.ethran.notable.editor.utils.pictureScale
 import com.ethran.notable.editor.utils.selectionBitmap
-import com.ethran.notable.editor.utils.selectionBounds
+import com.ethran.notable.editor.utils.sizeAt
 import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -85,18 +87,12 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     var initialSelectedStrokes: List<Stroke>? = null
     var initialSelectedImages: List<Image>? = null
 
-    // Where the selected ink was lifted from, in page coordinates; null for a paste.
-    var liftedZone: Rect? = null
-    // The selected strokes' colour changed: committing records it even without a move.
-    private var recoloured = false
+    /** The ids of the ink taken off the page to float here: the page is drawn without it until it is put down. */
+    var liftedIds: Set<String> = emptySet()
 
-    /** The history step this selection's next change is recorded in, if still the page's last. */
-    var joinsStep: OperationBlock? = null
-
-    // TODO: Bitmap should be change, if scale changes.
+    /** The picture of what [selectionRect] holds, scaled to the zoom it is shown at. */
     var selectedBitmap by mutableStateOf<Bitmap?>(null)
 
-    var selectionStartOffset by mutableStateOf<IntOffset?>(null)
     var selectionDisplaceOffset by mutableStateOf<IntOffset?>(null)
     var selectionRect by mutableStateOf<Rect?>(null)
     var placementMode by mutableStateOf<PlacementMode?>(null)
@@ -123,14 +119,11 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         selectedImages = null
         initialSelectedStrokes = null
         initialSelectedImages = null
-        liftedZone = null
-        recoloured = false
-        joinsStep = null
+        liftedIds = emptySet()
         secondPageCut = null
         firstPageCut = null
         selectedBitmap = null
         selectionRect = null
-        selectionStartOffset = null
         selectionDisplaceOffset = null
         placementMode = null
         releaseRefresh()
@@ -214,11 +207,22 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         val strokes = selectedStrokes?.takeIf { it.isNotEmpty() } ?: return
         if (strokes.all { it.color == color }) return
         val now = Date()
-        val recolouredStrokes = strokes.map { it.copy(color = color, updatedAt = now) }
-        val images = selectedImages.orEmpty()
-        selectedStrokes = recolouredStrokes
-        selectedBitmap = selectionBitmap(page, selectionBounds(images, recolouredStrokes), images, recolouredStrokes)
-        recoloured = true
+        selectedStrokes = strokes.map { it.copy(color = color, updatedAt = now) }
+        drawPicture(page)
+    }
+
+    /** Draws the picture of the selection, at [page]'s zoom. */
+    fun drawPicture(page: PageView) {
+        val bounds = selectionRect ?: return
+        selectedBitmap = selectionBitmap(page, bounds, selectedImages.orEmpty(), selectedStrokes.orEmpty())
+    }
+
+    /** Draws the picture again if it would have another size at [page]'s zoom. */
+    fun sharpenPicture(page: PageView) {
+        val picture = selectedBitmap ?: return
+        val bounds = selectionRect ?: return
+        val size = bounds.sizeAt(pictureScale(bounds, page.zoom))
+        if (size != IntSize(picture.width, picture.height)) drawPicture(page)
     }
 
     @Suppress("UNUSED_PARAMETER")
@@ -239,21 +243,24 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     fun deleteSelection(page: PageView): List<Operation> {
         log.v("deleteSelection: images=${selectedImages?.size}, strokes=${selectedStrokes?.size}")
         val operationList = mutableListOf<Operation>()
+        // Undo brings a moved or recoloured selection back as it was, a copy or paste where it was shown.
+        val isMove = placementMode == PlacementMode.Move
+        val offset = (selectionDisplaceOffset ?: IntOffset.Zero).toOffset()
         val selectedImagesToRemove = selectedImages
         if (!selectedImagesToRemove.isNullOrEmpty()) {
             val imageIds: List<String> = selectedImagesToRemove.map { it.id }
             log.i("removing images")
             page.removeImages(imageIds)
-            val restored = if (placementMode == PlacementMode.Move) initialSelectedImages else null
-            operationList += Operation.AddImage(restored ?: selectedImagesToRemove)
+            val restored = initialSelectedImages.takeIf { isMove } ?: selectedImagesToRemove.map { offsetImage(it, offset) }
+            operationList += Operation.AddImage(restored)
         }
         val selectedStrokesToRemove = selectedStrokes
         if (!selectedStrokesToRemove.isNullOrEmpty()) {
             val strokeIds: List<String> = selectedStrokesToRemove.map { it.id }
             log.i("removing strokes")
             page.removeStrokes(strokeIds)
-            val restored = if (placementMode == PlacementMode.Move) initialSelectedStrokes else null
-            operationList += Operation.AddStroke(restored ?: selectedStrokesToRemove)
+            val restored = initialSelectedStrokes.takeIf { isMove } ?: selectedStrokesToRemove.map { offsetStroke(it, offset) }
+            operationList += Operation.AddStroke(restored)
         }
         reset()
         return operationList
@@ -296,6 +303,15 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         val finalZone = Rect(selectionRect!!)
         finalZone.offset(offset.x, offset.y)
 
+        // From here on the page is drawn with it again.
+        liftedIds = emptySet()
+        val changed = offset != IntOffset.Zero || placementMode == PlacementMode.Paste ||
+            selectedStrokes != initialSelectedStrokes || selectedImages != initialSelectedImages
+        if (!changed) {
+            page.drawAreaPageCoordinates(finalZone)
+            return null
+        }
+
         // collect undo operations for strokes and images together, as a single change
         val operationList = mutableListOf<Operation>()
 
@@ -310,15 +326,13 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
                 page.addStrokes(displacedStrokes)
             }
 
-            if (offset.x != 0 || offset.y != 0 || placementMode == PlacementMode.Paste || recoloured) {
-                // History (inverse of this change): undo a Move by restoring the pre-edit originals
-                // in place (Update, not delete+add) — using the snapshot, since a resize already
-                // mutated selectedStrokesCopy; undo a Paste by deleting the pasted strokes.
-                operationList += if (placementMode == PlacementMode.Move)
-                    Operation.UpdateStroke(initialSelectedStrokes ?: selectedStrokesCopy)
-                else
-                    Operation.DeleteStroke(displacedStrokes.map { it.id })
-            }
+            // History (inverse of this change): undo a Move by restoring the pre-edit originals
+            // in place (Update, not delete+add) — using the snapshot, since a resize already
+            // mutated selectedStrokesCopy; undo a Paste by deleting the pasted strokes.
+            operationList += if (placementMode == PlacementMode.Move)
+                Operation.UpdateStroke(initialSelectedStrokes ?: selectedStrokesCopy)
+            else
+                Operation.DeleteStroke(displacedStrokes.map { it.id })
         }
         if (!selectedImagesCopy.isNullOrEmpty()) {
             log.i("Commit images to history.")
@@ -337,41 +351,28 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
                 page.addImage(displacedImages)
             }
 
-            if (offset.x != 0 || offset.y != 0 || placementMode == PlacementMode.Paste) {
-                // History (inverse): undo a Move by restoring the pre-edit originals in place
-                // (Update, not delete+add — that's what raced to the UNIQUE crash) using the
-                // snapshot, since a resize already mutated selectedImagesCopy; undo a Paste deletes.
-                operationList += if (placementMode == PlacementMode.Move)
-                    Operation.UpdateImage(initialSelectedImages ?: selectedImagesCopy)
-                else
-                    Operation.DeleteImage(displacedImages.map { it.id })
-            }
+            // History (inverse): undo a Move by restoring the pre-edit originals in place
+            // (Update, not delete+add — that's what raced to the UNIQUE crash) using the
+            // snapshot, since a resize already mutated selectedImagesCopy; undo a Paste deletes.
+            operationList += if (placementMode == PlacementMode.Move)
+                Operation.UpdateImage(initialSelectedImages ?: selectedImagesCopy)
+            else
+                Operation.DeleteImage(displacedImages.map { it.id })
         }
-        // Where the ink was lifted from too, at its size then: a whole-screen draw while it was
-        // lifted (a background loaded, a resume) drew it there again. One draw when the two
-        // overlap, so a moved image is not decoded twice.
-        val lifted = liftedZone
-        if (lifted != null && Rect.intersects(lifted, finalZone)) {
-            page.drawAreaPageCoordinates(Rect(lifted).apply { union(finalZone) })
-        } else {
-            lifted?.let { page.drawAreaPageCoordinates(it) }
-            page.drawAreaPageCoordinates(finalZone)
-        }
+        page.drawAreaPageCoordinates(finalZone)
         return operationList
     }
 
     fun applySelectionDisplaceAndCommit(page: PageView, history: History): Boolean {
-        val joining = joinsStep.also { joinsStep = null }
         val operationList = applySelectionDisplace(page)
         if (operationList.isNullOrEmpty()) return false
-        history.addOperationsToHistory(page.currentPageId, operationList, joining)
+        history.addOperationsToHistory(page.currentPageId, operationList)
         return true
     }
 
     fun deleteSelectionAndCommit(page: PageView, history: History) {
-        val joining = joinsStep.also { joinsStep = null }
         val operationList = deleteSelection(page)
-        history.addOperationsToHistory(page.currentPageId, operationList, joining)
+        history.addOperationsToHistory(page.currentPageId, operationList)
     }
 
     fun selectionToClipboard(scrollPos: Offset, context: Context): ClipboardContent {

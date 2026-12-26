@@ -4,12 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
-import android.graphics.PointF
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.ViewConfiguration
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
@@ -18,7 +16,6 @@ import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.onSurfaceChanged
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
-import kotlin.math.hypot
 
 
 @SuppressLint("ViewConstructor") // we never execute constructor from XML
@@ -28,24 +25,18 @@ class DrawCanvas(
     val viewModel: EditorViewModel,
     val page: PageView,
     val history: History,
-    private val onPenTap: () -> Unit,
+    private val dropSelection: () -> Unit,
 ) : SurfaceView(context) {
     private val log = ShipBook.getLogger("DrawCanvas")
 
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private var penDown: PointF? = null
+    private var selectionOpenAtPenDown = false
 
-    private fun trackPenTap(event: MotionEvent) {
+    /** A tap or stroke of the pen beside an open selection puts it down; the next one writes. */
+    private fun dropSelectionOnPenUp(event: MotionEvent) {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> penDown = PointF(event.x, event.y)
-            MotionEvent.ACTION_MOVE -> penDown?.let {
-                if (hypot(event.x - it.x, event.y - it.y) > touchSlop) penDown = null
-            }
-            MotionEvent.ACTION_UP -> if (penDown != null) {
-                penDown = null
-                onPenTap()
-            }
-            else -> penDown = null
+            // Only one open by now: in the lasso the same tap may paste one, which has to stay.
+            MotionEvent.ACTION_DOWN -> selectionOpenAtPenDown = viewModel.selectionState.isNonEmpty()
+            MotionEvent.ACTION_UP -> if (selectionOpenAtPenDown) dropSelection()
         }
     }
 
@@ -67,7 +58,7 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
-            trackPenTap(event)
+            dropSelectionOnPenUp(event)
 
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another

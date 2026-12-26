@@ -16,7 +16,7 @@ enum class ToolbarElementId {
      */
     PEN,
 
-    SHAPE, ERASER, SELECT, IMAGE, CLEAR_CLIPBOARD, RESET_VIEW,
+    SHAPE, ERASER, SELECT, IMAGE, PASTE, RESET_VIEW,
     UNDO, REDO, PAGE_NAV, HOME, MENU,
 
     FIT_MODE,
@@ -28,7 +28,6 @@ enum class ToolbarElementId {
     companion object {
         /** Resolve a persisted name, or null for unknown names (dropped on layout load). */
         fun fromString(name: String): ToolbarElementId? =
-            // Layouts saved before the rename still say PASTE.
-            if (name == "PASTE") CLEAR_CLIPBOARD else entries.find { it.name == name }
+            entries.find { it.name == name }
     }
 }

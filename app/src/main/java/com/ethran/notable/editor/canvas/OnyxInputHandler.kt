@@ -209,8 +209,8 @@ class OnyxInputHandler(
             Mode.Select -> commitGesture("Selection", pageId, plist, startTime) {
                 val viewport = page.viewport.value
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-                // With something copied, a tap pastes it on the pen tip; a stroke lassos.
-                if (ClipboardStore.get() != null && isTap(plist)) {
+                // The first tap after a copy pastes on the pen tip; a stroke lassos.
+                if (ClipboardStore.tapPastes && isTap(plist)) {
                     viewModel.pasteAt(Offset(points.first().x, points.first().y))
                 } else {
                     handleSelect(

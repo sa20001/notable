@@ -178,6 +178,7 @@ sealed class ToolbarAction {
 
     object Undo : ToolbarAction()
     object Redo : ToolbarAction()
+    object Paste : ToolbarAction()
     object ClearClipboard : ToolbarAction()
     object ResetView : ToolbarAction()
     data class ChangeFit(val fit: FitMode) : ToolbarAction()
@@ -207,8 +208,8 @@ sealed class ToolbarAction {
 sealed class CanvasCommand {
     object Undo : CanvasCommand()
     object Redo : CanvasCommand()
-    /** Paste centred on [centre], in page coordinates. */
-    data class PasteAt(val centre: Offset) : CanvasCommand()
+    /** Paste centred on [centre], in page coordinates; null for the middle of the view. */
+    data class Paste(val centre: Offset?) : CanvasCommand()
     object ResetView : CanvasCommand()
     /** Store [mode] as the fit for the current orientation and move the page to the viewport it asks for. */
     data class ChangeFit(val fit: FitMode) : CanvasCommand()
@@ -472,6 +473,7 @@ class EditorViewModel @Inject constructor(
 
             ToolbarAction.Undo -> sendCanvasCommand(CanvasCommand.Undo)
             ToolbarAction.Redo -> sendCanvasCommand(CanvasCommand.Redo)
+            ToolbarAction.Paste -> sendCanvasCommand(CanvasCommand.Paste(centre = null))
             ToolbarAction.ClearClipboard -> ClipboardStore.set(null)
             ToolbarAction.ResetView -> sendCanvasCommand(CanvasCommand.ResetView)
             is ToolbarAction.ChangeFit -> sendCanvasCommand(CanvasCommand.ChangeFit(action.fit))
@@ -961,7 +963,7 @@ class EditorViewModel @Inject constructor(
         viewModelScope.launch { uiEventChannel.send(event) }
     }
 
-    fun pasteAt(centre: Offset) = sendCanvasCommand(CanvasCommand.PasteAt(centre))
+    fun pasteAt(centre: Offset) = sendCanvasCommand(CanvasCommand.Paste(centre))
 
     private fun sendCanvasCommand(command: CanvasCommand) {
         log.v("sendCanvasCommand: $command")

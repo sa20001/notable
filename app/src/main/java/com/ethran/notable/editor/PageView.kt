@@ -111,6 +111,8 @@ class PageView(
      * Runs like [onPageShown].
      */
     private val onPageLeft: (pageId: String) -> Unit = {},
+    /** The ids of the ink an open selection has lifted off the page: the page is drawn without it. */
+    private val liftedIds: () -> Set<String> = { emptySet() },
 ) {
     // TODO: unify width height variable
 
@@ -683,12 +685,10 @@ class PageView(
 
     fun drawAreaPageCoordinates(
         pageArea: Rect, // in page coordinates
-        ignoredStrokeIds: List<String> = listOf(),
-        ignoredImageIds: List<String> = listOf(),
         canvas: Canvas? = null
     ) {
         val areaInScreen = toScreenCoordinates(pageArea)
-        drawAreaScreenCoordinates(areaInScreen, ignoredStrokeIds, ignoredImageIds, canvas)
+        drawAreaScreenCoordinates(areaInScreen, canvas)
     }
 
     /*
@@ -698,19 +698,16 @@ class PageView(
      */
     fun drawAreaScreenCoordinates(
         screenArea: Rect,
-        ignoredStrokeIds: List<String> = listOf(),
-        ignoredImageIds: List<String> = listOf(),
         canvas: Canvas? = null
     ) {
         if (canvas != null) {
-            val _ = drawPageArea(canvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
+            val _ = drawPageArea(canvas, screenArea, backgroundArea = screenArea)
             return
         }
         checkMainThread("PageView.drawAreaScreenCoordinates")
         // A disposed view has put its bitmap on the shelf.
         val activeCanvas = synchronized(pageLock) { if (disposed) return; windowedCanvas }
-        val omitsInk = ignoredStrokeIds.isNotEmpty() || ignoredImageIds.isNotEmpty() ||
-            floatingStrokeIds.isNotEmpty() || floatingImageIds.isNotEmpty()
+        val omitsInk = liftedIds().isNotEmpty()
         val fullDraw = screenArea.contains(0, 0, viewWidth, viewHeight)
         val frame = if (fullDraw && !omitsInk) {
             val page = openPage
@@ -718,26 +715,21 @@ class PageView(
         } else null
 
         if (fullDraw || omitsInk) windowedBackground = null
-        val success = drawWindowedArea(activeCanvas, screenArea, ignoredStrokeIds, ignoredImageIds)
+        val success = drawWindowedArea(activeCanvas, screenArea)
         if (!success) windowedBackground = null
         else if (fullDraw) windowedBackground = frame
     }
 
-    private fun drawWindowedArea(
-        canvas: Canvas,
-        screenArea: Rect,
-        ignoredStrokeIds: List<String>,
-        ignoredImageIds: List<String>,
-    ): Boolean {
+    private fun drawWindowedArea(canvas: Canvas, screenArea: Rect): Boolean {
         val area = sheetArea
         if (fillsView(area))
-            return drawPageArea(canvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
+            return drawPageArea(canvas, screenArea, backgroundArea = screenArea)
 
         val sheetRect = area.toAndroidRect()
         val onSheet = sheetRect.takeIf { it.intersect(screenArea) }
         canvas.withScale(1f / zoom, 1f / zoom) { drawStrips(this, screenArea, area, viewWidth, viewHeight) }
         val contentArea = if (writeBesideSheet) screenArea else onSheet ?: return true
-        return drawPageArea(canvas, contentArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = onSheet)
+        return drawPageArea(canvas, contentArea, backgroundArea = onSheet)
     }
 
     /** The sheet of the shown page, or null for an infinite canvas. */
@@ -796,16 +788,10 @@ class PageView(
         return true
     }
 
-    /** Ink not drawn on the page: a selection floating over it while the page scrolls. */
-    var floatingStrokeIds: List<String> = emptyList()
-    var floatingImageIds: List<String> = emptyList()
-
     /** Draws the page in [screenArea], its background only in [backgroundArea] (none if null). */
     private fun drawPageArea(
         activeCanvas: Canvas,
         screenArea: Rect,
-        ignoredStrokeIds: List<String>,
-        ignoredImageIds: List<String>,
         backgroundArea: Rect?,
     ): Boolean {
         val pageArea = toPageCoordinates(screenArea)
@@ -815,8 +801,7 @@ class PageView(
             canvasClipBounds = removeScroll(pageArea),
             backgroundClipBounds = backgroundArea?.let { removeScroll(toPageCoordinates(it)) },
             pageArea = pageArea,
-            ignoredStrokeIds = ignoredStrokeIds + floatingStrokeIds,
-            ignoredImageIds = ignoredImageIds + floatingImageIds,
+            liftedIds = liftedIds(),
         ).onError {
             snackManager.showOrUpdateSnack(
                 SnackConf(
