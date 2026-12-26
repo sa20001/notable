@@ -65,6 +65,7 @@ class SelectionUndoTest {
 
     @After
     fun tearDown() {
+        runBlocking { onMain { selection.state.reset() } } // ends its fast refresh, also after a failed test
         ClipboardStore.set(null)
         scope.cancel()
         views.close()
@@ -169,7 +170,7 @@ class SelectionUndoTest {
             selection.paste(centre = null)
             assertNull("the next drag moves the page cut", selection.state.firstPageCut)
             assertFalse("a pen tap pastes again", ClipboardStore.tapPastes)
-            val pasted = view.viewport.value.toScreen(selection.state.selection!!.place)
+            val pasted = view.viewport.value.toScreen(selection.state.selection!!.movedBounds)
             assertEquals("across", view.viewWidth / 2f, pasted.exactCenterX(), 2f)
             assertEquals("down", view.viewHeight / 2f, pasted.exactCenterY(), 2f)
             tower.dropSelection()
@@ -188,6 +189,16 @@ class SelectionUndoTest {
             selection.paste(centre = null)
             assertNull("pasted on the page being left", selection.state.selection)
             assertTrue("a pen tap still pastes", ClipboardStore.tapPastes)
+        }
+    }
+
+    @Test(timeout = 60000)
+    fun whileAnotherPageOpens_nothingIsSelected() = runBlocking {
+        onMain {
+            tower.dropSelection()
+            viewModel.changePage("another page")
+            selection.select(emptyList(), view.strokes)
+            assertNull("selected on the page being left", selection.state.selection)
         }
     }
 

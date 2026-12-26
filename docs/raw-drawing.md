@@ -32,7 +32,12 @@ also leave strokes without live ink.
   strokes and commits erases after updating the page bitmap.
 - For an explicit regional e-ink refresh in `ANIMATION_MONO` mode, pass a
   screen-space rectangle to [`refreshScreenRegion`](../app/src/main/java/com/ethran/notable/editor/utils/einkHelper.kt).
-- Use `EpdRefreshArbiter` handles for animation mode.
+- **Fast refresh** (animation mode) is one state for the whole tablet. Hold it with an
+  `EpdRefreshArbiter` handle. Lists need nothing: `autoEInkAnimationOnScroll` is around the
+  whole app and around each `ScaledDialog`.
+- The firmware's own fast refresh starts with every vertical swipe and ends ours with a flash.
+  `disableFirmwareScrollRefresh` keeps it out of the main window and each `ScaledDialog` on BOOX
+  with Android 12 and later. Because of it, long screenshots of the app show one screen only.
 
 ## Stroke points
 

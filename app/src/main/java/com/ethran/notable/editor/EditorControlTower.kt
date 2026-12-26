@@ -173,7 +173,7 @@ class EditorControlTower(
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
-                if (transforms.isEmpty() && pendingWork.isEmpty()) selection.sharpen()
+                if (transforms.isEmpty() && pendingWork.isEmpty()) selection.redrawPictureForZoom()
             }
         }
     }
@@ -197,8 +197,8 @@ class EditorControlTower(
      * samples together with its settle. Returns the tokens of the transforms settled.
      */
     private suspend fun render(commands: List<ViewportCommand>): List<Int> {
-        // First, so whether zooming is allowed is read after it: a stroke finished meanwhile (a
-        // lasso) may select. No stroke starts while the page moves, the pen is off.
+        // First, so whether zooming is allowed is read after it: a lasso finished meanwhile may open
+        // a page cut. No stroke starts while the page moves, the pen is off.
         page.waitForDrawingWithSnack()
         val settled = mutableListOf<Int>()
         var i = 0
@@ -209,7 +209,6 @@ class EditorControlTower(
                     while (i < commands.size) {
                         val next = commands[i] as? ViewportCommand.Sample ?: break
                         if (next.token != command.token) break
-                        // Rechecked now, after the drawing wait: a selection may have come while it waited.
                         samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
                         i++
                     }
@@ -308,7 +307,7 @@ class EditorControlTower(
         val pageId = page.currentPageId
         scope.launch {
             viewportMutex.withLock { page.resetView(pageId) }
-            selection.sharpen()
+            selection.redrawPictureForZoom()
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -320,7 +319,7 @@ class EditorControlTower(
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
             viewportMutex.withLock { page.refit(pageId) }
-            selection.sharpen()
+            selection.redrawPictureForZoom()
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
