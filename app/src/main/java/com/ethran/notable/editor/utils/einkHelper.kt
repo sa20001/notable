@@ -126,21 +126,23 @@ fun refreshScreen() {
  * Compose scrollable (Lazy*, scrollable()) reports its moves up to here. What scrolls without nested
  * scroll, such as the page in the editor, holds fast refresh itself.
  */
-fun Modifier.autoEInkAnimationOnScroll(): Modifier = nestedScroll(ScrollRefresh)
+fun Modifier.autoEInkAnimationOnScroll(): Modifier =
+    if (DeviceCompat.isOnyxDevice) nestedScroll(ScrollRefresh) else this
 
 /**
- * Each move holds fast refresh a while longer, so it ends by itself however the scroll ends: a
- * list that goes away in the middle of a fling reports no end.
+ * Holds fast refresh during a scroll. Each hold runs out by itself, because a list that goes away
+ * in the middle of a fling reports no end.
  */
 private object ScrollRefresh : NestedScrollConnection {
-    // Not at every move: a fling has dozens a second.
+    // A fling has dozens of moves a second, so the hold is renewed only this often. It lasts that
+    // much longer than the settle time, so the last move always gets the whole settle time.
     private const val RENEW_EVERY_MS = 250L
-    private var renewAt = 0L
+    private var nextRenewalUptimeMs = 0L
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         val now = SystemClock.uptimeMillis()
-        if (consumed != Offset.Zero && now >= renewAt) {
-            renewAt = now + RENEW_EVERY_MS
+        if (consumed != Offset.Zero && now >= nextRenewalUptimeMs) {
+            nextRenewalUptimeMs = now + RENEW_EVERY_MS
             EpdRefreshArbiter.acquire("scroll-ui").releaseAfterMillis(RENEW_EVERY_MS + GESTURE_REFRESH_SETTLE_MS)
         }
         return Offset.Zero

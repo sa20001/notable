@@ -36,8 +36,8 @@ also leave strokes without live ink.
   `EpdRefreshArbiter` handle. Lists need nothing: `autoEInkAnimationOnScroll` is around the
   whole app and around each `ScaledDialog`.
 - The firmware's own fast refresh starts with every vertical swipe and ends ours with a flash.
-  `disableFirmwareScrollRefresh` keeps it out of the main window on BOOX with Android 12 and
-  later. Because of it, long screenshots of the app show one screen only.
+  `disableFirmwareScrollRefresh` keeps it out of the main window and each `ScaledDialog` on BOOX
+  with Android 12 and later. Because of it, long screenshots of the app show one screen only.
 
 ## Stroke points
 
