@@ -151,7 +151,7 @@ private object ScrollRefresh : NestedScrollConnection {
  * Keeps out the system's own fast refresh, which ends ours 1 s after a swipe, with a flash: a window that opts out of
  * long screenshots doesn't get it. Call before [window]'s first layout. Android 12 and later.
  */
-fun keepOutFirmwareScrollRefresh(window: Window) {
+fun disableFirmwareScrollRefresh(window: Window) {
     if (!DeviceCompat.isOnyxDevice || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     window.decorView.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
 }
